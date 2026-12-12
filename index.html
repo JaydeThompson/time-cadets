@@ -18,7 +18,7 @@
     }
     h1 { font-size: 30px; margin-bottom: 5px; }
     .subtitle { color: #aaa; margin-bottom: 25px; }
-    .who { color: #aaa; margin-bottom: 15px; }
+    .who { margin-bottom: 15px; }
     .who a { color: #6aa8ff; }
 
     input {
@@ -41,15 +41,26 @@
       font-size: 23px;
       font-weight: bold;
       margin: 8px;
-      width: 42%;
       cursor: pointer;
     }
     button:disabled { opacity: 0.4; }
 
     .start   { background: #2878ff; color: white; width: 90%; }
-    .add     { background: #20a65a; color: white; }
-    .subtract{ background: #d83b3b; color: white; }
     .another { background: #555; color: white; width: 90%; font-size: 19px; }
+
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .row button {
+      width: 28%;
+      margin: 5px;
+      padding: 18px 0;
+      font-size: 21px;
+    }
+    .add      { background: #20a65a; color: white; }
+    .subtract { background: #d83b3b; color: white; }
 
     #reader { width: 100%; max-width: 420px; margin: 20px auto; }
 
@@ -81,8 +92,7 @@
 
   <!-- SIGN-IN SCREEN -->
   <div id="login">
-    <div class="subtitle">Enter your name and the staff PIN</div>
-    <input id="nameInput" type="text" placeholder="Your name" autocomplete="off">
+    <div class="subtitle">Enter the staff PIN</div>
     <input id="pinInput" type="password" inputmode="numeric" placeholder="PIN" autocomplete="off">
     <button id="loginBtn" class="start" onclick="login()">SIGN IN</button>
     <div id="loginMessage"></div>
@@ -91,10 +101,7 @@
   <!-- SCANNER SCREEN -->
   <div id="app" style="display:none">
     <div class="subtitle">Click to Scan a Cadet's License</div>
-    <div class="who">
-      Signed in as <span id="whoName"></span> &middot;
-      <a href="#" onclick="logout(); return false;">Sign out</a>
-    </div>
+    <div class="who"><a href="#" onclick="logout(); return false;">Sign out</a></div>
 
     <button id="startBtn" class="start" onclick="startScanner()">
       START SCANNER
@@ -106,19 +113,29 @@
     <div id="player">
       <div id="playerName"></div>
       <div id="balance">0</div>
-      <div>POINTS</div>
+      <div>TIME TOKENS</div>
 
-      <h3>ADD POINTS</h3>
-      <button class="add" onclick="changePoints(5)">+5</button>
-      <button class="add" onclick="changePoints(10)">+10</button>
+      <h3>ADD TIME TOKENS</h3>
+      <div class="row">
+        <button class="add" onclick="changeTokens(10)">+10</button>
+        <button class="add" onclick="changeTokens(50)">+50</button>
+        <button class="add" onclick="changeTokens(100)">+100</button>
+        <button class="add" onclick="changeTokens(200)">+200</button>
+        <button class="add" onclick="changeTokens(500)">+500</button>
+      </div>
 
-      <h3>REMOVE POINTS</h3>
-      <button class="subtract" onclick="changePoints(-5)">-5</button>
-      <button class="subtract" onclick="changePoints(-10)">-10</button>
+      <h3>REMOVE TIME TOKENS</h3>
+      <div class="row">
+        <button class="subtract" onclick="changeTokens(-10)">-10</button>
+        <button class="subtract" onclick="changeTokens(-50)">-50</button>
+        <button class="subtract" onclick="changeTokens(-100)">-100</button>
+        <button class="subtract" onclick="changeTokens(-200)">-200</button>
+        <button class="subtract" onclick="changeTokens(-500)">-500</button>
+      </div>
 
       <br>
       <button class="another" onclick="scanAnother()">
-        SCAN ANOTHER PLAYER
+        SCAN ANOTHER CADET
       </button>
     </div>
   </div>
@@ -133,7 +150,6 @@
     let busy = false;
     let starting = false;
     let pin = "";
-    let operator = "";
 
     function $(id) { return document.getElementById(id); }
     function setMessage(text) { $("message").innerText = text; }
@@ -147,8 +163,7 @@
           // text/plain avoids a browser pre-check that Apps Script can't answer
           headers: { "Content-Type": "text/plain;charset=utf-8" },
           body: JSON.stringify(
-            Object.assign({ action: action, pin: pin, operator: operator },
-                          params || {})
+            Object.assign({ action: action, pin: pin }, params || {})
           )
         });
       } catch (e) {
@@ -172,30 +187,22 @@
 
     // ---------- sign in / out ----------
     function saveLogin() {
-      try {
-        localStorage.setItem("tc_pin", pin);
-        localStorage.setItem("tc_name", operator);
-      } catch (e) {}
+      try { localStorage.setItem("tc_pin", pin); } catch (e) {}
     }
 
     function clearLogin() {
-      try {
-        localStorage.removeItem("tc_pin");
-        localStorage.removeItem("tc_name");
-      } catch (e) {}
+      try { localStorage.removeItem("tc_pin"); } catch (e) {}
     }
 
     async function login() {
-      const name = $("nameInput").value.trim();
       const p = $("pinInput").value.trim();
 
-      if (!name || !p) {
-        $("loginMessage").innerText = "Please enter your name and the PIN.";
+      if (!p) {
+        $("loginMessage").innerText = "Please enter the PIN.";
         return;
       }
 
       pin = p;
-      operator = name;
       $("loginBtn").disabled = true;
       $("loginMessage").innerText = "Checking...";
 
@@ -206,7 +213,6 @@
         showApp();
       } catch (err) {
         pin = "";
-        operator = "";
         $("loginMessage").innerText = err.message;
       }
 
@@ -214,14 +220,12 @@
     }
 
     function showApp() {
-      $("whoName").innerText = operator;
       $("login").style.display = "none";
       $("app").style.display = "block";
     }
 
     function logout(msg) {
       pin = "";
-      operator = "";
       currentPlayer = null;
       busy = false;
       clearLogin();
@@ -287,7 +291,7 @@
       ).then(function () {
         starting = false;
         $("startBtn").style.display = "none";
-        setMessage("Camera ready! Scan a player card.");
+        setMessage("Camera ready! Scan a cadet's card.");
       }).catch(function (error) {
         starting = false;
         busy = false;
@@ -298,7 +302,7 @@
     }
 
     async function lookupPlayer(playerId) {
-      setMessage("Looking up player...");
+      setMessage("Looking up cadet...");
 
       try {
         const data = await api("getPlayer", { playerId: playerId });
@@ -306,8 +310,8 @@
 
         $("player").style.display = "block";
         $("playerName").innerText = currentPlayer.name;
-        $("balance").innerText = currentPlayer.points;
-        setMessage("Player found!");
+        $("balance").innerText = currentPlayer.tokens;
+        setMessage("Cadet found!");
         busy = false;
 
       } catch (err) {
@@ -322,26 +326,26 @@
       }
     }
 
-    async function changePoints(amount) {
+    async function changeTokens(amount) {
       if (!currentPlayer || busy) return;
 
       if (!confirm(
         (amount > 0 ? "Add " : "Remove ") +
-        Math.abs(amount) + " points for " + currentPlayer.name + "?"
+        Math.abs(amount) + " Time Tokens for " + currentPlayer.name + "?"
       )) {
         return;
       }
 
       busy = true;
-      setMessage("Updating points...");
+      setMessage("Updating Time Tokens...");
 
       try {
-        const data = await api("adjustPoints", {
+        const data = await api("adjustTokens", {
           playerId: currentPlayer.id,
           change: amount
         });
         currentPlayer = data.player;
-        $("balance").innerText = currentPlayer.points;
+        $("balance").innerText = currentPlayer.tokens;
         setMessage("Updated successfully!");
       } catch (err) {
         if (err.authFailed) {
@@ -368,12 +372,9 @@
       if (e.key === "Enter") login();
     });
 
-    try {
-      pin = localStorage.getItem("tc_pin") || "";
-      operator = localStorage.getItem("tc_name") || "";
-    } catch (e) {}
+    try { pin = localStorage.getItem("tc_pin") || ""; } catch (e) {}
 
-    if (pin && operator) showApp();
+    if (pin) showApp();
   </script>
 
 </body>
