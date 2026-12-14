@@ -45,7 +45,7 @@
     }
     button:disabled { opacity: 0.4; }
 
-    .start   { background: #2878ff; color: white; width: 90%; }
+    .start   { background: #2878ff; color: white; width: 90%; padding: 28px; font-size: 28px; }
     .another { background: #555; color: white; width: 90%; font-size: 19px; }
 
     .row {
@@ -62,22 +62,42 @@
     .add      { background: #20a65a; color: white; }
     .subtract { background: #d83b3b; color: white; }
 
-    #reader { width: 100%; max-width: 420px; margin: 20px auto; }
+    #startWrap { margin-top: 15vh; }
 
-    #player {
+    #reader { width: 100%; max-width: 700px; margin: 20px auto; }
+
+    #player, #nameEditor {
       display: none;
+      position: relative;
       background: #252525;
       border-radius: 18px;
       padding: 20px;
       margin-top: 20px;
     }
-    #playerName { font-size: 28px; font-weight: bold; }
+    #playerName { font-size: 28px; font-weight: bold; padding: 0 90px; }
     #balance {
       font-size: 48px;
       font-weight: bold;
       margin: 15px;
       color: #55db87;
     }
+
+    .editname {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      width: auto;
+      margin: 0;
+      padding: 8px 14px;
+      font-size: 15px;
+      background: #444;
+      color: white;
+      border-radius: 10px;
+    }
+
+    #nameEditorTitle { font-size: 24px; font-weight: bold; margin-bottom: 10px; }
+    .idline { color: #aaa; font-size: 14px; margin-bottom: 10px; word-break: break-all; }
+
     #message, #loginMessage {
       min-height: 25px;
       color: #ffd166;
@@ -100,17 +120,33 @@
 
   <!-- SCANNER SCREEN -->
   <div id="app" style="display:none">
-    <div class="subtitle">Click to Scan a Cadet's License</div>
     <div class="who"><a href="#" onclick="logout(); return false;">Sign out</a></div>
 
-    <button id="startBtn" class="start" onclick="startScanner()">
-      START SCANNER
-    </button>
+    <div id="startWrap">
+      <div class="subtitle">Click to Scan a Cadet's License</div>
+      <button id="startBtn" class="start" onclick="startScanner()">
+        START SCANNER
+      </button>
+    </div>
 
     <div id="message"></div>
     <div id="reader"></div>
 
+    <!-- NAME ENTRY (new card, or Edit Name) -->
+    <div id="nameEditor">
+      <div id="nameEditorTitle"></div>
+      <div class="idline" id="nameEditorId"></div>
+      <input id="nameInput" type="text" maxlength="50" placeholder="Cadet name" autocomplete="off">
+      <button id="nameSaveBtn" class="start add" style="padding:20px;font-size:23px" onclick="saveName()">
+        SAVE NAME
+      </button>
+      <button class="another" onclick="cancelName()">CANCEL</button>
+    </div>
+
+    <!-- CADET PANEL -->
     <div id="player">
+      <button class="editname" onclick="openNameEditor('edit')">EDIT NAME</button>
+
       <div id="playerName"></div>
       <div id="balance">0</div>
       <div>TIME TOKENS</div>
@@ -120,8 +156,6 @@
         <button class="add" onclick="changeTokens(10)">+10</button>
         <button class="add" onclick="changeTokens(50)">+50</button>
         <button class="add" onclick="changeTokens(100)">+100</button>
-        <button class="add" onclick="changeTokens(200)">+200</button>
-        <button class="add" onclick="changeTokens(500)">+500</button>
       </div>
 
       <h3>REMOVE TIME TOKENS</h3>
@@ -129,8 +163,13 @@
         <button class="subtract" onclick="changeTokens(-10)">-10</button>
         <button class="subtract" onclick="changeTokens(-50)">-50</button>
         <button class="subtract" onclick="changeTokens(-100)">-100</button>
-        <button class="subtract" onclick="changeTokens(-200)">-200</button>
-        <button class="subtract" onclick="changeTokens(-500)">-500</button>
+      </div>
+
+      <h3>CUSTOM AMOUNT</h3>
+      <input id="customAmount" type="text" inputmode="numeric" placeholder="Enter amount" autocomplete="off">
+      <div class="row">
+        <button class="add" style="width:42%" onclick="customChange(1)">ADD</button>
+        <button class="subtract" style="width:42%" onclick="customChange(-1)">REMOVE</button>
       </div>
 
       <br>
@@ -145,8 +184,11 @@
     const SCRIPT_URL =
       "https://script.google.com/macros/s/AKfycbw62IRSYNz_lH34en94CgW990ioX7Mh4Ko6naNmIeCy4nfJLufjnelo8wQYyxlUN88/exec";
 
+    const MAX_CHANGE = 10000; // keep the same as MAX_CHANGE in Code.gs
+
     let scanner = null;
     let currentPlayer = null;
+    let scannedId = "";
     let busy = false;
     let starting = false;
     let pin = "";
@@ -227,14 +269,16 @@
     function logout(msg) {
       pin = "";
       currentPlayer = null;
+      scannedId = "";
       busy = false;
       clearLogin();
 
       function done() {
         $("app").style.display = "none";
         $("player").style.display = "none";
+        $("nameEditor").style.display = "none";
         $("reader").style.display = "none";
-        $("startBtn").style.display = "";
+        $("startWrap").style.display = "";
         $("startBtn").disabled = false;
         $("pinInput").value = "";
         setMessage("");
@@ -275,7 +319,14 @@
 
       scanner.start(
         { facingMode: "environment" },
-        { fps: 10, qrbox: { width: 250, height: 250 } },
+        {
+          fps: 10,
+          // scan box = 80% of the camera view, so a bigger view = bigger box
+          qrbox: function (w, h) {
+            const s = Math.floor(Math.min(w, h) * 0.8);
+            return { width: s, height: s };
+          }
+        },
         function (decodedText) {
           if (busy || currentPlayer) return;
           busy = true;
@@ -290,15 +341,22 @@
         }
       ).then(function () {
         starting = false;
-        $("startBtn").style.display = "none";
+        $("startWrap").style.display = "none";
         setMessage("Camera ready! Scan a cadet's card.");
       }).catch(function (error) {
         starting = false;
         busy = false;
         $("startBtn").disabled = false;
-        $("startBtn").style.display = "";
+        $("startWrap").style.display = "";
         setMessage("CAMERA ERROR: " + error);
       });
+    }
+
+    // ---------- cadet lookup and display ----------
+    function showPlayer() {
+      $("player").style.display = "block";
+      $("playerName").innerText = currentPlayer.name || "(No name yet)";
+      $("balance").innerText = currentPlayer.tokens;
     }
 
     async function lookupPlayer(playerId) {
@@ -306,13 +364,25 @@
 
       try {
         const data = await api("getPlayer", { playerId: playerId });
+        scannedId = playerId;
+        busy = false;
+
+        if (!data.found) {
+          currentPlayer = null;
+          openNameEditor("new");
+          setMessage("This card isn't registered yet.");
+          return;
+        }
+
         currentPlayer = data.player;
 
-        $("player").style.display = "block";
-        $("playerName").innerText = currentPlayer.name;
-        $("balance").innerText = currentPlayer.tokens;
-        setMessage("Cadet found!");
-        busy = false;
+        if (!String(currentPlayer.name || "").trim()) {
+          openNameEditor("new");
+          setMessage("This card doesn't have a name yet.");
+        } else {
+          showPlayer();
+          setMessage("Cadet found!");
+        }
 
       } catch (err) {
         busy = false;
@@ -326,12 +396,84 @@
       }
     }
 
+    // ---------- names ----------
+    function openNameEditor(mode) {
+      $("player").style.display = "none";
+      $("nameEditor").style.display = "block";
+      $("nameEditorTitle").innerText =
+        mode === "edit" ? "Edit cadet name" : "New card! Enter the cadet's name";
+      $("nameEditorId").innerText = "Card: " + scannedId;
+      $("nameInput").value =
+        (mode === "edit" && currentPlayer) ? currentPlayer.name : "";
+      if (mode === "edit") setMessage("");
+      $("nameInput").focus();
+    }
+
+    function cancelName() {
+      $("nameEditor").style.display = "none";
+      if (currentPlayer) {
+        showPlayer();
+        setMessage("");
+      } else {
+        scanAnother();
+      }
+    }
+
+    async function saveName() {
+      const name = $("nameInput").value.trim();
+      if (!name) {
+        setMessage("Please enter a name.");
+        return;
+      }
+      if (busy) return;
+
+      busy = true;
+      $("nameSaveBtn").disabled = true;
+      setMessage("Saving name...");
+
+      try {
+        const data = await api("saveName", { playerId: scannedId, name: name });
+        currentPlayer = data.player;
+        $("nameEditor").style.display = "none";
+        showPlayer();
+        setMessage("Name saved!");
+      } catch (err) {
+        if (err.authFailed) {
+          logout("The PIN was rejected. Please sign in again.");
+        } else {
+          setMessage(err.message);
+        }
+      }
+
+      busy = false;
+      $("nameSaveBtn").disabled = false;
+    }
+
+    // ---------- Time Tokens ----------
+    function customChange(sign) {
+      const raw = $("customAmount").value.trim();
+
+      if (!/^\d+$/.test(raw)) {
+        setMessage("Enter a whole number, like 25.");
+        return;
+      }
+
+      const amount = parseInt(raw, 10);
+      if (amount < 1 || amount > MAX_CHANGE) {
+        setMessage("Enter a number from 1 to " + MAX_CHANGE.toLocaleString() + ".");
+        return;
+      }
+
+      changeTokens(sign * amount);
+    }
+
     async function changeTokens(amount) {
       if (!currentPlayer || busy) return;
 
       if (!confirm(
         (amount > 0 ? "Add " : "Remove ") +
-        Math.abs(amount) + " Time Tokens for " + currentPlayer.name + "?"
+        Math.abs(amount) + " Time Tokens for " +
+        (currentPlayer.name || "this cadet") + "?"
       )) {
         return;
       }
@@ -346,6 +488,7 @@
         });
         currentPlayer = data.player;
         $("balance").innerText = currentPlayer.tokens;
+        $("customAmount").value = "";
         setMessage("Updated successfully!");
       } catch (err) {
         if (err.authFailed) {
@@ -360,8 +503,11 @@
 
     function scanAnother() {
       currentPlayer = null;
+      scannedId = "";
       busy = false;
       $("player").style.display = "none";
+      $("nameEditor").style.display = "none";
+      $("customAmount").value = "";
       $("reader").style.display = "block";
       setMessage("");
       startScanner();
